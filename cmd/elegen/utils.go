@@ -554,3 +554,149 @@ func modelCommentFlags(exts map[string]any) []string {
 
 	return out
 }
+
+func constraintKeys(attr *spec.Attribute) []string {
+
+	var keys []string
+
+	if attr.Required {
+		keys = append(keys, "required")
+	}
+	if len(attr.Validations) > 0 {
+		keys = append(keys, "validations")
+	}
+	if attr.AllowedChars != "" {
+		keys = append(keys, "allowed_chars")
+	}
+	// allowed_choices defines the type of an enum, not a constraint.
+	if len(attr.AllowedChoices) > 0 && attr.Type != spec.AttributeTypeEnum {
+		keys = append(keys, "allowed_choices")
+	}
+	if attr.MaxLength > 0 {
+		keys = append(keys, "max_length")
+	}
+	if attr.MinLength > 0 {
+		keys = append(keys, "min_length")
+	}
+	if attr.MaxValue > 0 {
+		keys = append(keys, "max_value")
+	}
+	if attr.MinValue > 0 {
+		keys = append(keys, "min_value")
+	}
+
+	return keys
+}
+
+// ignoredConstraints returns the constraints of a non exposed attribute: they are never validated.
+func ignoredConstraints(attr *spec.Attribute) []string {
+
+	if attr.Exposed {
+		return nil
+	}
+
+	return constraintKeys(attr)
+}
+
+func hasTransientConstraints(attr *spec.Attribute) bool {
+	return attr.Exposed && attr.Transient && len(constraintKeys(attr)) > 0
+}
+
+func hasTransientValueConstraints(attr *spec.Attribute) bool {
+
+	if !hasTransientConstraints(attr) {
+		return false
+	}
+
+	for _, k := range constraintKeys(attr) {
+		if k != "required" {
+			return true
+		}
+	}
+
+	return false
+}
+
+func isRefAttribute(attr *spec.Attribute) bool {
+	return attr.Type == spec.AttributeTypeRef ||
+		attr.Type == spec.AttributeTypeRefList ||
+		attr.Type == spec.AttributeTypeRefMap
+}
+
+func needsTransientValidation(set spec.SpecificationSet, restName string) bool {
+	return needsTransientValidationIn(set, restName, map[string]struct{}{})
+}
+
+func needsTransientValidationIn(set spec.SpecificationSet, restName string, visited map[string]struct{}) bool {
+
+	if _, ok := visited[restName]; ok {
+		return false
+	}
+	visited[restName] = struct{}{}
+
+	s := set.Specification(restName)
+	if s == nil {
+		return false
+	}
+
+	for _, attr := range s.Attributes(s.LatestAttributesVersion()) {
+
+		if hasTransientConstraints(attr) {
+			return true
+		}
+
+		if attr.Exposed && !attr.Transient && isRefAttribute(attr) &&
+			needsTransientValidationIn(set, attr.SubType, visited) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func refNeedsTransientValidation(set spec.SpecificationSet, attr *spec.Attribute) bool {
+	return attr.Exposed && !attr.Transient && isRefAttribute(attr) && needsTransientValidation(set, attr.SubType)
+}
+
+func verifyAttributeConstraints(s spec.Specification) []string {
+
+	var msgs []string
+
+	for _, attr := range s.Attributes(s.LatestAttributesVersion()) {
+
+		keys := ignoredConstraints(attr)
+		if len(keys) == 0 {
+			continue
+		}
+
+		msgs = append(msgs, fmt.Sprintf(
+			"%s.spec: attribute '%s' is not exposed but defines %s which are never validated: remove them or make it exposed",
+			s.Model().RestName,
+			attr.Name,
+			strings.Join(keys, ", "),
+		))
+	}
+
+	return msgs
+}
+
+func verifySpecificationSet(set spec.SpecificationSet) error {
+
+	msgs := make([]string, 0, len(set.Specifications()))
+	for _, s := range set.Specifications() {
+		msgs = append(msgs, verifyAttributeConstraints(s)...)
+	}
+
+	if len(msgs) == 0 {
+		return nil
+	}
+
+	sort.Strings(msgs)
+
+	// The trailing newline is intentional: the error is printed as is by the command.
+	return fmt.Errorf( //nolint:staticcheck
+		"found %d attribute(s) with constraints that would be silently ignored:\n  - %s\n",
+		len(msgs),
+		strings.Join(msgs, "\n  - "),
+	)
+}

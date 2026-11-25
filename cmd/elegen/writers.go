@@ -51,6 +51,10 @@ var functions = template.FuncMap{
 	"sortAttributes":                  sortAttributes,
 	"sortIndexes":                     sortIndexes,
 	"modelCommentFlags":               modelCommentFlags,
+	"needsTransientValidation":        needsTransientValidation,
+	"hasTransientConstraints":         hasTransientConstraints,
+	"hasTransientValueConstraints":    hasTransientValueConstraints,
+	"refNeedsTransientValidation":     refNeedsTransientValidation,
 }
 
 func writeModel(set spec.SpecificationSet, name string, outFolder string, publicMode bool) error {

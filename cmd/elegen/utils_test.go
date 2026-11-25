@@ -12,7 +12,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"go.acuvity.ai/regolithe/spec"
@@ -514,5 +517,373 @@ func Test_sortIndexes(t *testing.T) {
 				t.Errorf("sortIndexes got: %v, want: %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func makeTestSpec(t *testing.T, attrs string) spec.Specification {
+	t.Helper()
+
+	data := `model:
+  rest_name: thing
+  resource_name: things
+  entity_name: Thing
+  package: test
+  group: test
+  description: A thing.
+
+attributes:
+  v1:
+` + attrs
+
+	s := spec.NewSpecification()
+	if err := s.Read(strings.NewReader(data), false); err != nil {
+		t.Fatalf("unable to read spec: %s", err)
+	}
+
+	return s
+}
+
+func Test_verifyAttributeConstraints(t *testing.T) {
+
+	tests := []struct {
+		name  string
+		attrs string
+		want  []string
+	}{
+		{
+			"exposed non transient with constraints",
+			`  - name: a
+    type: string
+    exposed: true
+    required: true
+    max_length: 3
+    validations:
+    - $foo
+`,
+			nil,
+		},
+		{
+			"transient without constraints",
+			`  - name: a
+    type: string
+    exposed: true
+    transient: true
+`,
+			nil,
+		},
+		{
+			"transient enum with allowed_choices only",
+			`  - name: a
+    type: enum
+    exposed: true
+    transient: true
+    allowed_choices:
+    - A
+    - B
+`,
+			nil,
+		},
+		{
+			"transient with every constraint",
+			`  - name: a
+    type: string
+    exposed: true
+    transient: true
+    required: true
+    allowed_chars: ^a$
+    allowed_chars_message: must be a
+    allowed_choices:
+    - a
+    max_length: 3
+    min_length: 1
+    max_value: 10
+    min_value: 1
+    validations:
+    - $foo
+`,
+			nil,
+		},
+		{
+			"not exposed with required",
+			`  - name: a
+    type: string
+    required: true
+`,
+			[]string{"thing.spec: attribute 'a' is not exposed but defines required which are never validated: remove them or make it exposed"},
+		},
+		{
+			"transient and not exposed with required",
+			`  - name: a
+    type: string
+    transient: true
+    required: true
+`,
+			[]string{"thing.spec: attribute 'a' is not exposed but defines required which are never validated: remove them or make it exposed"},
+		},
+		{
+			"not exposed enum with allowed_choices only",
+			`  - name: a
+    type: enum
+    allowed_choices:
+    - A
+`,
+			nil,
+		},
+		{
+			"multiple bad attributes",
+			`  - name: a
+    type: string
+    exposed: true
+    transient: true
+    required: true
+  - name: b
+    type: string
+    required: true
+    max_length: 3
+  - name: c
+    type: integer
+    min_value: 1
+`,
+			[]string{
+				"thing.spec: attribute 'b' is not exposed but defines required, max_length which are never validated: remove them or make it exposed",
+				"thing.spec: attribute 'c' is not exposed but defines min_value which are never validated: remove them or make it exposed",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := verifyAttributeConstraints(makeTestSpec(t, tt.attrs))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("verifyAttributeConstraints()\n got: %#v\nwant: %#v", got, tt.want)
+			}
+		})
+	}
+}
+
+func Test_hasTransientConstraints(t *testing.T) {
+
+	tests := []struct {
+		name      string
+		attrs     string
+		want      bool
+		wantValue bool
+	}{
+		{
+			"exposed non transient with constraints",
+			`  - name: a
+    type: string
+    exposed: true
+    required: true
+`,
+			false,
+			false,
+		},
+		{
+			"transient without constraints",
+			`  - name: a
+    type: string
+    exposed: true
+    transient: true
+`,
+			false,
+			false,
+		},
+		{
+			"transient enum with allowed_choices only",
+			`  - name: a
+    type: enum
+    exposed: true
+    transient: true
+    allowed_choices:
+    - A
+`,
+			false,
+			false,
+		},
+		{
+			"transient with required only",
+			`  - name: a
+    type: string
+    exposed: true
+    transient: true
+    required: true
+`,
+			true,
+			false,
+		},
+		{
+			"transient with a value constraint",
+			`  - name: a
+    type: string
+    exposed: true
+    transient: true
+    max_length: 3
+`,
+			true,
+			true,
+		},
+		{
+			"not exposed transient with constraints",
+			`  - name: a
+    type: string
+    transient: true
+    max_length: 3
+`,
+			false,
+			false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := makeTestSpec(t, tt.attrs)
+			attr := s.Attributes(s.LatestAttributesVersion())[0]
+			if got := hasTransientConstraints(attr); got != tt.want {
+				t.Errorf("hasTransientConstraints() = %v, want %v", got, tt.want)
+			}
+			if got := hasTransientValueConstraints(attr); got != tt.wantValue {
+				t.Errorf("hasTransientValueConstraints() = %v, want %v", got, tt.wantValue)
+			}
+		})
+	}
+}
+
+const transientFixtureDir = "../../test/transientspecs"
+
+func loadTransientFixture(t *testing.T) spec.SpecificationSet {
+	t.Helper()
+
+	set, err := spec.LoadSpecificationSet(transientFixtureDir, attributeNameConverter, attributeTypeConverter, generationName)
+	if err != nil {
+		t.Fatalf("unable to load the transient fixture: %s", err)
+	}
+
+	return set
+}
+
+func Test_needsTransientValidation(t *testing.T) {
+
+	set := loadTransientFixture(t)
+
+	tests := map[string]bool{
+		"source":      true,  // direct constraints
+		"credentials": true,  // detached, direct constraints
+		"header":      true,  // detached, direct constraints
+		"holder":      true,  // only through a refList of another identity
+		"loop":        true,  // recursive, only through a refMap of recursive nodes
+		"node":        true,  // recursive, direct constraints
+		"plain":       false, // transient attribute without constraints
+		"opaque":      false, // constraints only behind a transient ref
+		"root":        false,
+		"unknown":     false,
+	}
+
+	for restName, want := range tests {
+		t.Run(restName, func(t *testing.T) {
+			if got := needsTransientValidation(set, restName); got != want {
+				t.Errorf("needsTransientValidation(%s) = %v, want %v", restName, got, want)
+			}
+		})
+	}
+}
+
+func Test_refNeedsTransientValidation(t *testing.T) {
+
+	set := loadTransientFixture(t)
+
+	tests := []struct {
+		restName string
+		attr     string
+		want     bool
+	}{
+		{"source", "credentials", true},
+		{"source", "headers", true},
+		{"source", "password", false},
+		{"holder", "sources", true},
+		{"holder", "plain", false},
+		{"loop", "next", true},
+		{"loop", "nodes", true},
+		{"node", "child", true},
+		{"opaque", "draft", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.restName+"/"+tt.attr, func(t *testing.T) {
+
+			var attr *spec.Attribute
+			s := set.Specification(tt.restName)
+			for _, a := range s.Attributes(s.LatestAttributesVersion()) {
+				if a.Name == tt.attr {
+					attr = a
+				}
+			}
+			if attr == nil {
+				t.Fatalf("unable to find attribute %s of %s", tt.attr, tt.restName)
+			}
+
+			if got := refNeedsTransientValidation(set, attr); got != tt.want {
+				t.Errorf("refNeedsTransientValidation() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func Test_transientFixtureIsUpToDate(t *testing.T) {
+
+	set := loadTransientFixture(t)
+
+	if err := verifySpecificationSet(set); err != nil {
+		t.Fatalf("unable to verify the transient fixture: %s", err)
+	}
+
+	out := t.TempDir()
+	if err := genElemental([]spec.SpecificationSet{set}, out, false); err != nil {
+		t.Fatalf("unable to generate the transient fixture: %s", err)
+	}
+
+	generated, err := filepath.Glob(filepath.Join(out, "elemental", "*.go"))
+	if err != nil {
+		t.Fatalf("unable to list the generated files: %s", err)
+	}
+
+	committed, err := filepath.Glob("../../test/transientmodel/*.go")
+	if err != nil {
+		t.Fatalf("unable to list the committed files: %s", err)
+	}
+
+	wantFiles := map[string]struct{}{}
+	for _, p := range committed {
+		name := filepath.Base(p)
+		if name == "validations.go" {
+			continue
+		}
+		wantFiles[name] = struct{}{}
+	}
+
+	if len(generated) != len(wantFiles) {
+		t.Fatalf("generated %d files, the fixture has %d: run test/gen.sh", len(generated), len(wantFiles))
+	}
+
+	for _, p := range generated {
+
+		name := filepath.Base(p)
+		if _, ok := wantFiles[name]; !ok {
+			t.Fatalf("generated %s is not in the fixture: run test/gen.sh", name)
+		}
+
+		got, err := os.ReadFile(p) // #nosec G304 -- path from the test temp dir
+		if err != nil {
+			t.Fatalf("unable to read %s: %s", p, err)
+		}
+
+		want, err := os.ReadFile(filepath.Join("../../test/transientmodel", name)) // #nosec G304 -- fixed fixture path
+		if err != nil {
+			t.Fatalf("unable to read the fixture %s: %s", name, err)
+		}
+
+		if string(got) != string(want) {
+			t.Errorf("the fixture %s is outdated: run test/gen.sh", name)
+		}
 	}
 }
