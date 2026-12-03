@@ -1,0 +1,2 @@
+go.acuvity.ai/elemental/test/model/*
+go.acuvity.ai/elemental/test/transientmodel/*

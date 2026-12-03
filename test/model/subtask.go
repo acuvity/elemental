@@ -306,7 +306,7 @@ func (o *Subtask) DeepCopyInto(out *Subtask) {
 	*out = *target.(*Subtask)
 }
 
-// Validate valides the current information stored into the structure.
+// Validate validates the current information stored into the structure.
 func (o *Subtask) Validate() error {
 
 	elemental.ResetDefaultForZeroValues(o)

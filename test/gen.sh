@@ -36,3 +36,9 @@ EOF
 sed 's/elemental\.//g' ../data_test.go >../data_test.go.new
 mv ../data_test.go.new ../data_test.go
 rm -f ../data_test.go.new
+
+# Transient validation fixture: keep the hand written validations.
+elegen folder -d transientspecs || exit 1
+find transientmodel -name '*.go' ! -name 'validations.go' -delete
+mv codegen/elemental/* ./transientmodel
+rm -rf codegen

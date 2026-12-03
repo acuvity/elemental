@@ -413,7 +413,7 @@ func (o *Task) DeepCopyInto(out *Task) {
 	*out = *target.(*Task)
 }
 
-// Validate valides the current information stored into the structure.
+// Validate validates the current information stored into the structure.
 func (o *Task) Validate() error {
 
 	elemental.ResetDefaultForZeroValues(o)

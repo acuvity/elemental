@@ -572,7 +572,7 @@ func (o *List) DeepCopyInto(out *List) {
 	*out = *target.(*List)
 }
 
-// Validate valides the current information stored into the structure.
+// Validate validates the current information stored into the structure.
 func (o *List) Validate() error {
 
 	ResetDefaultForZeroValues(o)
@@ -2102,7 +2102,7 @@ func (o *Subtask) DeepCopyInto(out *Subtask) {
 	*out = *target.(*Subtask)
 }
 
-// Validate valides the current information stored into the structure.
+// Validate validates the current information stored into the structure.
 func (o *Subtask) Validate() error {
 
 	ResetDefaultForZeroValues(o)
@@ -2979,7 +2979,7 @@ func (o *Task) DeepCopyInto(out *Task) {
 	*out = *target.(*Task)
 }
 
-// Validate valides the current information stored into the structure.
+// Validate validates the current information stored into the structure.
 func (o *Task) Validate() error {
 
 	ResetDefaultForZeroValues(o)
@@ -4173,7 +4173,7 @@ func (o *User) DeepCopyInto(out *User) {
 	*out = *target.(*User)
 }
 
-// Validate valides the current information stored into the structure.
+// Validate validates the current information stored into the structure.
 func (o *User) Validate() error {
 
 	ResetDefaultForZeroValues(o)
@@ -4929,7 +4929,7 @@ func (o *Root) DeepCopyInto(out *Root) {
 	*out = *target.(*Root)
 }
 
-// Validate valides the current information stored into the structure.
+// Validate validates the current information stored into the structure.
 func (o *Root) Validate() error {
 
 	ResetDefaultForZeroValues(o)
